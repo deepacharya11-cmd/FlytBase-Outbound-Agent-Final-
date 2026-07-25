@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>FlytBase Outbound — Manager-Orchestrated Workflow</title>
+<style>
+  :root {
+    --navy:#0d1b2a; --navy-mid:#14273b; --panel:#10202f;
+    --amber:#e8a33d; --amber-dim:#e8a33d33;
+    --text:#e8edf2; --text-dim:#8fa3b3; --line:#24384a;
+    --green:#5ecb8f; --red:#e88888; --blue:#6fa8dc; --purple:#b39ddb;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--navy); color:var(--text); font-family:'Segoe UI',system-ui,sans-serif; }
+  .wrap { max-width:1020px; margin:0 auto; padding:28px 20px 60px; }
+  .eyebrow { font-family:'Courier New',monospace; font-size:12px; letter-spacing:2px; color:var(--amber); text-transform:uppercase; margin-bottom:8px; }
+  h1 { font-size:24px; margin:0 0 6px; font-weight:600; }
+  .sub { color:var(--text-dim); font-size:14px; line-height:1.5; max-width:720px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:20px; margin-bottom:18px; }
+  .manager-panel { border:1px solid var(--purple); box-shadow:0 0 0 1px #b39ddb22; }
+  .agent-divider { display:flex; align-items:center; gap:12px; margin:26px 0 14px; color:var(--text-dim); font-family:'Courier New',monospace; font-size:12px; letter-spacing:1.5px; text-transform:uppercase; }
+  .agent-divider::before, .agent-divider::after { content:""; flex:1; border-top:1px dashed var(--line); }
+  .agent-divider.manager { color:var(--purple); }
+  .agent-divider.manager::before, .agent-divider.manager::after { border-top:1px dashed var(--purple); }
+  label { font-size:12px; color:var(--text-dim); display:block; margin-bottom:5px; }
+  input[type=text] { width:100%; padding:10px 12px; background:var(--navy-mid); border:1px solid var(--line); border-radius:6px; color:var(--text); font-size:14px; outline:none; }
+  input[type=text]:focus { border-color:var(--amber); }
+  .field { margin-bottom:14px; }
+  button { background:var(--amber); color:#1a1206; border:none; padding:11px 20px; border-radius:6px; font-size:14px; font-weight:600; cursor:pointer; }
+  button.mgr { background:var(--purple); color:#160f22; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  button:hover:not(:disabled) { filter:brightness(1.08); }
+  .log-title { font-family:'Courier New',monospace; font-size:11px; color:var(--text-dim); letter-spacing:1px; margin-bottom:10px; text-transform:uppercase; }
+  .log { font-family:'Courier New',monospace; font-size:12.5px; line-height:1.85; }
+  .log .l0 { color:var(--text-dim); } .log .l0.active { color:var(--amber); } .log .l0.done { color:var(--green); }
+  .log .l1 { color:var(--text-dim); padding-left:18px; } .log .l1.active { color:var(--amber); } .log .l1.done { color:var(--green); } .log .l1.warn { color:var(--red); } .log .l1.info { color:var(--blue); }
+  .hidden { display:none; } .hidden.show { display:block; }
+  .account-card { border:1px solid var(--line); border-radius:8px; padding:18px; margin-bottom:16px; background:var(--navy-mid); }
+  .account-head { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:10px; flex-wrap:wrap; gap:8px; }
+  .account-name { font-size:17px; font-weight:600; }
+  .badge { font-size:10px; font-weight:700; letter-spacing:1px; padding:3px 9px; border-radius:4px; text-transform:uppercase; }
+  .badge.high { background:#5ecb8f22; color:var(--green); border:1px solid #5ecb8f55; }
+  .badge.medium { background:var(--amber-dim); color:var(--amber); border:1px solid var(--amber-dim); }
+  .badge.low { background:#8fa3b322; color:var(--text-dim); border:1px solid var(--line); }
+  .badge.send_now { background:#5ecb8f22; color:var(--green); border:1px solid #5ecb8f55; }
+  .badge.quick_verify { background:#e8a33d33; color:var(--amber); border:1px solid var(--amber-dim); }
+  .badge.deprioritize { background:#8fa3b322; color:var(--text-dim); border:1px solid var(--line); }
+  .badge.manual_verification_needed { background:#e8a33d33; color:var(--amber); border:1px solid var(--amber-dim); }
+  .badge.nurture_later { background:#6fa8dc22; color:var(--blue); border:1px solid #6fa8dc55; }
+  .badge.discard { background:#8fa3b322; color:var(--text-dim); border:1px solid var(--line); }
+  .fl { font-size:10.5px; text-transform:uppercase; letter-spacing:1px; color:var(--amber); margin:12px 0 3px; }
+  .fv { font-size:14px; line-height:1.55; }
+  .src { font-size:11.5px; color:var(--text-dim); font-style:italic; }
+  .not-verifiable { color:var(--red); font-weight:600; }
+  .hint { font-size:12px; color:var(--text-dim); margin-top:8px; line-height:1.5; }
+  .divider { border:none; border-top:1px solid var(--line); margin:14px 0; }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; }
+  th, td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--text-dim); font-size:11px; text-transform:uppercase; letter-spacing:0.5px; }
+  .architecture { font-family:'Courier New',monospace; font-size:11.5px; color:var(--text-dim); line-height:1.8; white-space:pre; overflow-x:auto; }
+  .health-item { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--line); font-size:13.5px; }
+  .health-item:last-child { border-bottom:none; }
+  .rec-list { margin:0; padding-left:20px; font-size:14px; line-height:1.7; }
+  .chat-log { max-height:340px; overflow-y:auto; margin-bottom:14px; }
+  .chat-msg { margin-bottom:12px; font-size:14px; line-height:1.5; }
+  .who { font-size:11px; text-transform:uppercase; letter-spacing:1px; font-weight:700; display:block; margin-bottom:3px; }
+  .chat-msg.user .who { color:var(--blue); }
+  .chat-msg.mgr .who { color:var(--purple); }
+  .chat-input-row { display:flex; gap:10px; }
+  .chat-input-row input { flex:1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">Manager-Orchestrated Workflow</div>
+  <h1>FlytBase Outbound — Full System</h1>
+  <div class="sub">Four sub-agents do the work. A Manager Agent oversees the run, reports on it in plain language, and is your single point of contact — including the ability to re-invoke a specific sub-agent if you ask it to.</div>
+
+  <div class="panel">
+    <div class="architecture">Agent 1 (Account ID: broad multi-signal search -> ICP scoring/shortlist) -> Agent 2 (Contact Finder) -> Agent 3 (Research+Draft) -> Agent 4 (Triage)
+                                    |                                                                                                     |
+                                    +--------------------------------------->  MANAGER AGENT  <----------------------------------------+
+                                          reviews all output, reports health, takes your questions,
+                                          and can re-run a sub-agent on request (e.g. "retry contact for X")</div>
+  </div>
+
+  <div class="panel">
+    <div class="field">
+      <label>Anthropic API key — only needed if you're running this outside Claude (e.g. on GitHub Pages). Leave blank when using the published Claude link.</label>
+      <input type="text" id="apiKey" placeholder="sk-ant-... (optional — never saved, used only in this browser session)">
+    </div>
+    <div class="field">
+      <label>Target vertical</label>
+      <input type="text" id="vertical" value="Large-scale lithium, copper, and iron ore mining operations in Latin America">
+    </div>
+    <div class="field">
+      <label>Reference account (anchor for ICP)</label>
+      <input type="text" id="reference" value="Sociedad Química y Minera de Chile (SQM) — large-scale lithium/mineral extraction, Chile, hazardous 24/7 remote sites">
+    </div>
+    <div class="field">
+      <label>Account Identification approach</label>
+      <div style="display:flex; gap:20px; flex-wrap:wrap;">
+        <label style="display:flex; align-items:center; gap:6px; font-size:14px; color:var(--text); font-weight:normal;"><input type="radio" name="agent1Mode" value="twostage" checked style="width:auto;"> Two-stage (broader signal coverage, more thorough)</label>
+        <label style="display:flex; align-items:center; gap:6px; font-size:14px; color:var(--text); font-weight:normal;"><input type="radio" name="agent1Mode" value="simple" style="width:auto;"> Simple (single search, faster and more consistent)</label>
+      </div>
+    </div>
+    <button id="runBtn" onclick="runWorkflow()">Run full workflow</button>
+    <div class="hint">Runs all four sub-agents, then hands the complete run to the Manager Agent automatically.</div>
+  </div>
+
+  <div class="agent-divider">Agent 1 — Account Identification</div>
+  <div class="panel"><div class="log-title">Log</div><div class="log" id="log1"><div class="l0">Waiting to start...</div></div></div>
+
+  <div class="agent-divider">Agent 2 — Contact Finder (public search only)</div>
+  <div class="panel"><div class="log-title">Log</div><div class="log" id="log2"><div class="l0">Waiting for Agent 1...</div></div></div>
+
+  <div class="agent-divider">Agent 3 — Account Research &amp; Outreach Drafting</div>
+  <div class="panel"><div class="log-title">Log</div><div class="log" id="log3"><div class="l0">Waiting for Agent 2...</div></div></div>
+  <div class="hidden" id="accountsPanel">
+    <div class="panel"><div class="log-title">Agent 3 Output — Per-Account Detail</div><div id="accountsContent"></div></div>
+  </div>
+
+  <div class="agent-divider">Agent 4 — Triage &amp; Action Router</div>
+  <div class="panel"><div class="log-title">Log</div><div class="log" id="log4"><div class="l0">Waiting for Agent 3...</div></div></div>
+  <div class="hidden" id="finalPanel">
+    <div class="panel">
+      <div class="log-title">Action Queue</div>
+      <table><thead><tr><th>Company</th><th>Verified Contact</th><th>Action</th><th>Detail</th></tr></thead><tbody id="finalBody"></tbody></table>
+    </div>
+  </div>
+
+  <div class="agent-divider manager">Manager Agent — Oversight &amp; Single Point of Contact</div>
+  <div class="panel manager-panel"><div class="log-title">Log</div><div class="log" id="logMgr"><div class="l0">Waiting for Agent 4...</div></div></div>
+
+  <div class="hidden" id="mgrReportPanel">
+    <div class="panel manager-panel">
+      <div class="log-title">Executive Summary</div>
+      <div class="fv" id="execSummary"></div>
+      <div class="fl" style="margin-top:16px;">Pipeline Health</div>
+      <div id="healthReport"></div>
+      <div class="fl" style="margin-top:16px;">Recommendations to Improve the Next Run</div>
+      <ul class="rec-list" id="recList"></ul>
+    </div>
+  </div>
+
+  <div class="hidden" id="mgrChatPanel">
+    <div class="panel manager-panel">
+      <div class="log-title">Ask the Manager</div>
+      <div class="chat-log" id="chatLog"></div>
+      <div class="chat-input-row">
+        <input type="text" id="chatInput" placeholder='e.g. "Why was the contact for Albemarle not verified?" or "Retry contact search for Antofagasta"'>
+        <button class="mgr" id="chatSendBtn" onclick="sendToManager()">Ask</button>
+      </div>
+      <div class="hint">Try: "why didn't [company] appear", "add [company] to the results", or "retry contact for [company]" — the Manager will inspect real run data or take a real, live-verified action, not a canned reply.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+let pipelineRecords = [];
+
+async function callClaude(userText, useTools) {
+  const body = { model: "claude-sonnet-4-6", max_tokens: 1000, messages: [{ role: "user", content: userText }] };
+  if (useTools) body.tools = [{ type: "web_search_20250305", name: "web_search" }];
+  const headers = { "Content-Type": "application/json" };
+  const key = document.getElementById("apiKey") ? document.getElementById("apiKey").value.trim() : "";
+  if (key) { headers["x-api-key"] = key; headers["anthropic-version"] = "2023-06-01"; }
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST", headers: headers, body: JSON.stringify(body)
+  });
+  if (!res.ok) throw new Error("API error " + res.status + (key ? "" : " — if running outside Claude, paste your Anthropic API key above."));
+  const data = await res.json();
+  return data.content.filter(b => b.type === "text").map(b => b.text).join("\n");
+}
+function parseJSON(text) {
+  try { return JSON.parse(text.replace(/```json|```/g, "").trim()); } catch (e) { return null; }
+}
+function logLine(logId, id, level, state, text) {
+  let el = document.getElementById(id);
+  if (!el) { el = document.createElement("div"); el.id = id; document.getElementById(logId).appendChild(el); }
+  el.className = level + " " + state;
+  const icon = state === "done" ? "✓" : state === "warn" ? "⚠" : state === "info" ? "↳" : state === "active" ? "→" : "·";
+  el.textContent = icon + " " + text;
+}
+function resetLog(id, waitingText) { document.getElementById(id).innerHTML = `<div class="l0">${waitingText}</div>`; }
+
+async function runWorkflow() {
+  const vertical = document.getElementById("vertical").value.trim();
+  const reference = document.getElementById("reference").value.trim();
+  const btn = document.getElementById("runBtn");
+  document.getElementById("log1").innerHTML = "";
+  resetLog("log2", "Waiting for Agent 1..."); resetLog("log3", "Waiting for Agent 2...");
+  resetLog("log4", "Waiting for Agent 3..."); resetLog("logMgr", "Waiting for Agent 4...");
+  document.getElementById("accountsPanel").classList.remove("show");
+  document.getElementById("accountsContent").innerHTML = "";
+  document.getElementById("finalPanel").classList.remove("show");
+  document.getElementById("finalBody").innerHTML = "";
+  document.getElementById("mgrReportPanel").classList.remove("show");
+  document.getElementById("mgrChatPanel").classList.remove("show");
+  document.getElementById("chatLog").innerHTML = "";
+  pipelineRecords = [];
+  window.lastRawCandidates = [];
+  window.lastShortlisted = [];
+  btn.disabled = true;
+
+  try {
+    const accounts = await runAgent1(vertical, reference);
+    if (!accounts.length) return;
+    const withContacts = await runAgent2(accounts);
+    const withDrafts = await runAgent3(withContacts);
+    await runAgent4(withDrafts);
+    await runManager();
+  } catch (err) {
+    logLine("log1", "err", "l0", "warn", "Error: " + err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ---------------- AGENT 1 (two-stage: broad candidate generation, then ICP scoring/shortlist) ----------------
+const SIGNAL_CATEGORIES = [
+  { key: "baseline_comparability", label: "Baseline ICP comparability", query: (v) =>
+      `Search for real companies in this vertical (${v}) that are directly comparable to the reference account in scale, commodity, and geography — pay special attention to companies operating in the exact same country, region, or resource basin as the reference account (e.g. the same salt flat/salar, the same mining district). Identify up to 4 real companies, each with a one-sentence reason tied to a specific comparability fact. If a company operates through a named subsidiary or a specific mine/plant, name the operating entity AND its parent company together in the reasoning (e.g. "Minera Los Pelambres, part of Antofagasta Minerals").` },
+  { key: "hazard_incident", label: "Hazard / safety-incident signals", query: (v) =>
+      `Search for real companies in this vertical (${v}) with a recent (last 12 months) safety incident, environmental incident, accident, near-miss, tailings/dam issue, or a regulator-triggered inspection at a hazardous extraction site. Identify up to 4 real companies, each with a one-sentence reason tied to a specific dated incident. If the incident is at a named subsidiary or specific mine/plant, name the operating entity AND its parent company together in the reasoning.` },
+  { key: "regulatory", label: "Regulatory / permitting signals", query: (v) =>
+      `Search for real companies in this vertical (${v}) that have obtained, or are actively pursuing, aviation/drone regulator approvals (e.g. BVLOS or RPAS operating certificates from the relevant national aviation authority — DGAC, ANAC, AFAC, or equivalent) or are subject to standing mining safety regulator filings or mandates (e.g. Sernageomin, ANM, OSINERGMIN). Identify up to 4 real companies, each with a one-sentence reason tied to a specific regulatory fact. Name parent and operating entity together where relevant.` },
+  { key: "expansion_labor", label: "Expansion / workforce signals", query: (v) =>
+      `Search for real companies in this vertical (${v}) with EITHER a recent (last 12 months) capital expenditure increase, production expansion, or new site development, OR a recent labor dispute, contracted-crew negotiation, documented skilled-labor shortage, or job posting for drone/UAV/autonomous-systems operators. Identify up to 4 real companies, each with a one-sentence reason tied to a specific fact. Name parent and operating entity together where relevant.` },
+  { key: "technology", label: "Technology-adoption signals", query: (v) =>
+      `Search for real companies in this vertical (${v}) whose ESG/sustainability reports or news coverage mention "drone", "UAV", "autonomous", "remote monitoring", or a "digital mine"/"mine of the future" program — either already adopting automation (a competitive benchmark) or running hazardous 24/7 operations with notably no automation mentioned (a gap). Identify up to 4 real companies, each with a one-sentence reason. Name parent and operating entity together where relevant.` }
+];
+
+async function runAgent1(vertical, reference) {
+  const modeEl = document.querySelector('input[name="agent1Mode"]:checked');
+  const mode = modeEl ? modeEl.value : "twostage";
+  if (mode === "simple") return runAgent1Simple(vertical, reference);
+  return runAgent1TwoStage(vertical, reference);
+}
+
+// ---- Simple mode: the original single-search version, kept because it reliably surfaces direct, obvious comparables ----
+async function runAgent1Simple(vertical, reference) {
+  logLine("log1", "a1", "l0", "active", "Simple mode: searching for directly comparable accounts...");
+  const idText = await callClaude(
+    `Reference account / ICP anchor: ${reference}\nTarget vertical: ${vertical}\n\n` +
+    `Search for and identify exactly 3 REAL, currently operating companies in this vertical genuinely comparable in scale, operations, and geography to the reference account. ` +
+    `For each, give a one-sentence reason grounded in a specific verifiable fact. ` +
+    `Return ONLY valid JSON, no markdown: [{"company":"...","commodity":"...","country":"...","fit_reasoning":"...","fit_source":"..."}]`,
+    true
+  );
+  const accounts = (parseJSON(idText) || []).map(a => ({ ...a, signal_category: "general_comparability", corroboration_count: 1 }));
+  if (!accounts.length) { logLine("log1", "a1", "l0", "warn", "Could not parse a verified account list — stopping."); return []; }
+  logLine("log1", "a1", "l0", "done", `Identified ${accounts.length} comparable accounts: ${accounts.map(a=>a.company).join(", ")}`);
+  window.lastRawCandidates = accounts;
+  window.lastShortlisted = accounts;
+  window.lastVertical = vertical;
+  window.lastReference = reference;
+  return accounts;
+}
+
+// ---- Two-stage mode: broad multi-signal generation, then ICP scoring/shortlist ----
+async function runAgent1TwoStage(vertical, reference) {
+  logLine("log1", "a1", "l0", "active", `Stage A: generating a broad candidate list across ${SIGNAL_CATEGORIES.length} signal categories...`);
+  let rawCandidates = [];
+
+  for (const cat of SIGNAL_CATEGORIES) {
+    logLine("log1", "a1-"+cat.key, "l1", "active", `Searching: ${cat.label}...`);
+    const text = await callClaude(
+      `Reference account / ICP anchor: ${reference}\n${cat.query(vertical)}\n` +
+      `Return ONLY valid JSON, no markdown: [{"company":"...","country":"...","fit_reasoning":"...","fit_source":"..."}]`,
+      true
+    );
+    const found = (parseJSON(text) || []).map(c => ({ ...c, signal_category: cat.key }));
+    logLine("log1", "a1-"+cat.key, "l1", "done", `${cat.label}: found ${found.length} candidate(s)${found.length ? " — " + found.map(f=>f.company).join(", ") : ""}`);
+    rawCandidates = rawCandidates.concat(found);
+  }
+
+  const merged = {};
+  for (const c of rawCandidates) {
+    const key = (c.company || "").toLowerCase().trim();
+    if (!key) continue;
+    if (!merged[key]) {
+      merged[key] = { company: c.company, country: c.country, fit_reasonings: [c.fit_reasoning].filter(Boolean), fit_sources: [c.fit_source].filter(Boolean), categories: new Set([c.signal_category]) };
+    } else {
+      if (c.fit_reasoning) merged[key].fit_reasonings.push(c.fit_reasoning);
+      if (c.fit_source) merged[key].fit_sources.push(c.fit_source);
+      merged[key].categories.add(c.signal_category);
+    }
+  }
+  const deduped = Object.values(merged).map(m => ({
+    company: m.company,
+    country: m.country,
+    fit_reasoning: m.fit_reasonings.join(" | "),
+    fit_source: m.fit_sources.join("; "),
+    signal_category: [...m.categories].join("+"),
+    corroboration_count: m.categories.size
+  })).sort((a, b) => b.corroboration_count - a.corroboration_count);
+
+  logLine("log1", "a1", "l0", "done", `Stage A complete: ${deduped.length} unique candidates found (from ${rawCandidates.length} raw hits across categories; ${deduped.filter(d=>d.corroboration_count>1).length} independently corroborated by more than one signal).`);
+  window.lastRawCandidates = deduped;
+  window.lastVertical = vertical;
+  window.lastReference = reference;
+
+  if (!deduped.length) { logLine("log1", "a2", "l0", "warn", "No candidates to score — stopping."); return []; }
+
+  logLine("log1", "a2", "l0", "active", "Stage B: consolidating duplicates and scoring candidates against the ICP...");
+  const candidateListText = deduped.map((c,i) => `${i+1}. ${c.company} (${c.country}) — corroborated by ${c.corroboration_count} independent signal(s): [${c.signal_category}] — ${c.fit_reasoning} (source: ${c.fit_source})`).join("\n");
+  const scoreText = await callClaude(
+    `Reference account / ICP anchor: ${reference}\nTarget vertical: ${vertical}\n\nRaw candidate list gathered from multiple signal categories:\n${candidateListText}\n\n` +
+    `FIRST: if two or more entries are actually the same corporate group (e.g. a parent company and its own named subsidiary or specific mine/plant, such as "Antofagasta plc" and "Minera Los Pelambres"), merge them into ONE candidate and combine the strongest parts of their reasoning — do not score a parent and its own subsidiary as if they were two separate, weaker companies. ` +
+    `THEN: score each consolidated candidate against the ICP — scale, operations, geography, and hazard profile similar to the reference account — based on the underlying facts, not how polished the sentence sounds. Treat a higher corroboration count as a genuinely positive signal — a candidate independently surfaced by multiple different search angles (e.g. both a comparability match AND a hazard incident) is objectively better validated than one only one search happened to find, all else being similar. This should not override a single truly exceptional signal, but should break ties and reward well-corroborated candidates. Select the TOP 3 strongest, most differentiated candidates. ` +
+    `Return ONLY valid JSON, no markdown: [{"company":"...","commodity":"...","country":"...","fit_reasoning":"...","fit_source":"...","signal_category":"..."}]`,
+    false
+  );
+  const accounts = parseJSON(scoreText) || deduped.slice(0, 3);
+  logLine("log1", "a2", "l0", "done", `Stage B complete: shortlisted ${accounts.length} accounts — ${accounts.map(a=>a.company).join(", ")}`);
+  window.lastShortlisted = accounts;
+  return accounts;
+}
+
+// ---------------- Reusable contact-finder (used by Agent 2 AND the Manager's re-run) ----------------
+// Confidence tiers this function can return:
+//   VERIFIED        — a real public source fully confirms the person in the role
+//   CANDIDATE_FOUND  — a plausible name/title surfaced, but not from a fully authoritative source
+//   NOT_FOUND        — nothing usable turned up anywhere
+async function findContact(company, logId, idPrefix) {
+  const roleHierarchy = `VP of Safety/HSE, Head of Operations, Site Director, VP of Operations, General Manager, Chief Risk Officer, or the Regional/Country General Manager`;
+  const candidateInstructions = `If a real public source fully confirms a named person in one of these roles, return verified:true with name/title/source. ` +
+    `If instead you find a plausible name or title mentioned somewhere but cannot fully confirm it (e.g. an older article, a secondary directory listing, an indirect mention), return verified:false but still include candidate_name, candidate_title, candidate_source, and confidence ("low" or "medium") — do not discard a partial lead. ` +
+    `If you find absolutely nothing usable, return verified:false with no candidate fields at all. ` +
+    `Return ONLY valid JSON: {"verified": true or false, "name":"...", "title":"...", "source":"...", "candidate_name":"...", "candidate_title":"...", "candidate_source":"...", "confidence":"..."}`;
+
+  let bestCandidate = null;
+
+  function absorb(result) {
+    if (!bestCandidate && result && result.candidate_name) bestCandidate = result;
+    if (result && result.candidate_name && bestCandidate && result.confidence === "medium" && bestCandidate.confidence === "low") bestCandidate = result;
+  }
+
+  logLine(logId, idPrefix, "l1", "active", `[${company}] Attempt 1: general search across the full role hierarchy (${roleHierarchy})...`);
+  let contactText = await callClaude(
+    `Search for a real, currently named executive at "${company}". Accept any of these roles — the next logical owner matters just as much as the ideal one: ${roleHierarchy}. ` +
+    candidateInstructions,
+    true
+  );
+  let contact = parseJSON(contactText) || { verified: false };
+  absorb(contact);
+
+  if (!contact.verified) {
+    logLine(logId, idPrefix, "l1", "warn", `[${company}] Attempt 1: ${contact.candidate_name ? "found a candidate but not fully confirmed" : "nothing found"} — trying Attempt 2 (LinkedIn/press-release specific)...`);
+    const retryText = await callClaude(
+      `Search specifically for LinkedIn's own public pages and official leadership-announcement press releases naming a current executive at "${company}" in any of: ${roleHierarchy}. ` +
+      `Public-search only — do not attempt to log into or scrape LinkedIn directly. ` + candidateInstructions,
+      true
+    );
+    const r2 = parseJSON(retryText) || { verified: false };
+    absorb(r2);
+    if (r2.verified) { contact = r2; contact.method = "linkedin_press"; logLine(logId, idPrefix, "l1", "done", `[${company}] Attempt 2 succeeded: ${contact.name} (${contact.title})`); }
+    else { logLine(logId, idPrefix, "l1", "warn", `[${company}] Attempt 2: ${r2.candidate_name ? "another candidate surfaced" : "nothing"} — trying Attempt 3 (regulatory filings / ESG reports)...`); }
+  } else { contact.method = "general_search"; logLine(logId, idPrefix, "l1", "done", `[${company}] Verified on attempt 1: ${contact.name} (${contact.title})`); }
+
+  if (!contact.verified) {
+    const filingsText = await callClaude(
+      `Search specifically within industry-filing sources for "${company}": national mining/safety regulator filings (e.g. Sernageomin, SMA, or the equivalent regulator for its country), ESG/sustainability reports, annual reports, or investor-relations pages, for a named executive in any of: ${roleHierarchy}. ` +
+      candidateInstructions,
+      true
+    );
+    const r3 = parseJSON(filingsText) || { verified: false };
+    absorb(r3);
+    if (r3.verified) { contact = r3; contact.method = "regulatory_filing"; logLine(logId, idPrefix, "l1", "done", `[${company}] Attempt 3 succeeded via regulatory/ESG filing: ${contact.name} (${contact.title})`); }
+    else { logLine(logId, idPrefix, "l1", "warn", `[${company}] Attempt 3: ${r3.candidate_name ? "candidate surfaced" : "nothing"} — trying Attempt 4 (alternative departments)...`); }
+  }
+
+  if (!contact.verified) {
+    const altText = await callClaude(
+      `The full role hierarchy (${roleHierarchy}) could not be fully verified for "${company}". ` +
+      `Search for up to 3 REAL, currently named people at this company in adjacent departments instead — e.g. Environmental Manager, Safety Coordinator, Plant Manager, Sustainability Manager, or Procurement/Technology Lead. ` +
+      `Return ONLY valid JSON, no markdown: {"alternatives": [{"name":"...","title":"...","source":"..."}], "candidate_name":"...", "candidate_title":"...", "candidate_source":"...", "confidence":"..."}\n` +
+      `Populate "alternatives" only with fully confirmed people. If none are fully confirmed but you found a plausible unconfirmed name, put it in the candidate_* fields instead. Leave fields empty if nothing at all was found.`,
+      true
+    );
+    const altResult = parseJSON(altText) || { alternatives: [] };
+    absorb(altResult);
+    const alternatives = altResult.alternatives || [];
+    if (alternatives.length) {
+      contact = { verified: true, name: alternatives[0].name, title: alternatives[0].title, source: alternatives[0].source, method: "alternative_contact", alternates: alternatives.slice(1) };
+      logLine(logId, idPrefix, "l1", "done", `[${company}] Alternative contact found: ${contact.name} (${contact.title}) — ${alternatives.length - 1} more alternate(s) on file`);
+    } else if (bestCandidate) {
+      contact = { verified: false, confidence_tier: "CANDIDATE_FOUND", candidate_name: bestCandidate.candidate_name, candidate_title: bestCandidate.candidate_title, candidate_source: bestCandidate.candidate_source, confidence: bestCandidate.confidence };
+      logLine(logId, idPrefix, "l1", "warn", `[${company}] No fully verified contact, but a candidate surfaced: ${contact.candidate_name} (${contact.candidate_title}, ${contact.confidence} confidence) — routing for quick human confirmation.`);
+    } else {
+      contact = { verified: false, confidence_tier: "NOT_FOUND" };
+      logLine(logId, idPrefix, "l1", "warn", `[${company}] Nothing found across all 4 attempts — genuinely no public trace.`);
+    }
+  }
+  if (contact.verified) contact.confidence_tier = "VERIFIED";
+  return contact;
+}
+
+// ---------------- AGENT 2 ----------------
+async function runAgent2(accounts) {
+  document.getElementById("log2").innerHTML = "";
+  logLine("log2", "b0", "l0", "active", "Agent 2 starting — finding a real named contact per account...");
+  const out = [];
+  for (let i = 0; i < accounts.length; i++) {
+    const acc = accounts[i];
+    const contact = await findContact(acc.company, "log2", "b" + i);
+    out.push({ acc, contact });
+  }
+  logLine("log2", "b0", "l0", "done", "Agent 2 complete.");
+  return out;
+}
+
+async function draftOutreach(acc, contact, researchText, noSignal) {
+  if (noSignal) {
+    return { priority: "low", email_subject: "INSUFFICIENT_DATA", email_body: "INSUFFICIENT_DATA", linkedin_message: "INSUFFICIENT_DATA", whatsapp_message: "INSUFFICIENT_DATA", suggested_next_step: "No verified trigger event — re-check in 30-60 days." };
+  }
+  const draftText = await callClaude(
+    `You are drafting on behalf of a FlytBase BDR. FlytBase is the global category leader in Physical AI for large industrial sites, powering autonomous drone inspection at hazardous, 24/7 extraction sites, with customers including Shell, CSX, UK Police, Airbus, Anglo American, Dole, and Statnett. ` +
+    `Company: ${acc.company}. Fit reasoning: ${acc.fit_reasoning}. ` +
+    `Contact: ${contact.verified ? contact.name + ", " + contact.title : "no verified named contact — address by role only"}. ` +
+    `Research facts (use ONLY these): """${researchText}"""\n\n` +
+    `TONE RULES (strict): Be humble, not arrogant. No bold claims, no superlatives ("revolutionary", "game-changing", "the future of..."), no assuming the reader has a problem they haven't confirmed. Subject lines must read as a genuine, low-key question or observation, never a pitch headline. ` +
+    `FRAMING RULES (strict): Never frame this as "replacing" people, crews, or jobs — that reads as a threat to the safety/HR audience you're contacting. Instead frame it as removing people from hazardous exposure, protecting crews, or letting experienced staff focus on higher-value work instead of routine risk. The angle is worker safety and site risk reduction, not headcount reduction. ` +
+    `Reference FlytBase's real customers only if it genuinely strengthens the point, and never in a boastful way. Assign priority (high/medium/low) based on signal strength. ` +
+    `Draft THREE separate, channel-appropriate versions of the same outreach: ` +
+    `(1) email_subject + email_body — professional, under 100 words; ` +
+    `(2) linkedin_message — a short connection-request-style note, under 300 characters, slightly more casual than email; ` +
+    `(3) whatsapp_message — very short (2-3 sentences), warm and direct, appropriate for informal business WhatsApp contact common in Latin America, no corporate jargon. ` +
+    `Return ONLY valid JSON: {"priority":"...","email_subject":"...","email_body":"...","linkedin_message":"...","whatsapp_message":"...","suggested_next_step":"..."}`,
+    false
+  );
+  return parseJSON(draftText) || { priority: "low", email_subject: "PARSE_ERROR", email_body: draftText.slice(0,300), linkedin_message: "PARSE_ERROR", whatsapp_message: "PARSE_ERROR", suggested_next_step: "Manual review needed." };
+}
+
+async function decideRoute(acc, contact, noSignal, draft) {
+  const routeText = await callClaude(
+    `You are Agent 4. Full record for "${acc.company}": priority=${draft.priority}, signal_found=${!noSignal}, ` +
+    `email_ready=${draft.email_subject !== "INSUFFICIENT_DATA" && draft.email_subject !== "PARSE_ERROR"}, ` +
+    `confidence_tier=${contact.confidence_tier || (contact.verified ? "VERIFIED" : "NOT_FOUND")}` +
+    `${contact.candidate_name ? `, candidate_name=${contact.candidate_name}, candidate_title=${contact.candidate_title}, candidate_confidence=${contact.confidence}` : ""}. ` +
+    `Decide the concrete next action. Choose action_type from exactly: SEND_NOW, QUICK_VERIFY, DEPRIORITIZE, NURTURE_LATER, DISCARD. ` +
+    `Use QUICK_VERIFY when confidence_tier is CANDIDATE_FOUND — a real name surfaced but isn't fully confirmed, so a human SDR can likely close the gap with about 15 minutes of manual lookup; this belongs near the top of the review queue, not the bottom, especially if the signal/priority is otherwise strong. ` +
+    `Use DEPRIORITIZE only when confidence_tier is NOT_FOUND — genuinely nothing surfaced, so further manual effort has poor effort-to-value odds regardless of how strong the account's signal is. ` +
+    `Give a one-sentence action_detail a BDR could act on immediately, naming the candidate if one exists. ` +
+    `Return ONLY valid JSON: {"action_type":"...","action_detail":"..."}`,
+    false
+  );
+  return parseJSON(routeText) || { action_type: "MANUAL_VERIFICATION_NEEDED", action_detail: "Routing decision failed to parse." };
+}
+
+// ---------------- AGENT 3 ----------------
+async function runAgent3(withContacts) {
+  document.getElementById("log3").innerHTML = "";
+  logLine("log3", "c0", "l0", "active", "Agent 3 starting — researching signals and drafting outreach...");
+  document.getElementById("accountsPanel").classList.add("show");
+  const out = [];
+  for (let i = 0; i < withContacts.length; i++) {
+    const { acc, contact } = withContacts[i];
+    const p = "c" + i;
+    logLine("log3", p+"-r", "l1", "active", `[${acc.company}] Researching recent signals...`);
+    const researchText = await callClaude(
+      `Search for a recent, dated, real public signal about "${acc.company}" related to: safety incidents, regulatory inspections, technology/automation investment, expansion, or operational risk at hazardous extraction sites. ` +
+      `Report the single most relevant dated fact, with source. If nothing verifiable is found, say exactly "NO_VERIFIED_SIGNAL_FOUND". Keep to 3-4 sentences.`,
+      true
+    );
+    const noSignal = researchText.includes("NO_VERIFIED_SIGNAL_FOUND");
+    logLine("log3", p+"-r", "l1", noSignal ? "warn" : "done", `[${acc.company}] Research: ${noSignal ? "no verified signal" : "signal found"}`);
+
+    logLine("log3", p+"-d", "l1", "active", `[${acc.company}] Drafting outreach...`);
+    const draft = await draftOutreach(acc, contact, researchText, noSignal);
+    logLine("log3", p+"-d", "l1", "done", `[${acc.company}] Draft complete — priority: ${draft.priority}`);
+    renderAccountCard(acc, contact, researchText, noSignal, draft);
+    out.push({ acc, contact, researchText, noSignal, draft });
+  }
+  logLine("log3", "c0", "l0", "done", "Agent 3 complete.");
+  return out;
+}
+
+function renderAccountCard(acc, contact, researchText, noSignal, draft) {
+  const container = document.getElementById("accountsContent");
+  const card = document.createElement("div");
+  card.className = "account-card";
+  card.id = "card-" + acc.company.replace(/\s+/g,"_");
+  const priorityClass = (draft.priority || "low").toLowerCase();
+  card.innerHTML = `
+    <div class="account-head"><div class="account-name">${acc.company}</div><span class="badge ${priorityClass}">${draft.priority || "unknown"} priority</span></div>
+    <div class="fl">Why this account fits the ICP (Agent 1)</div><div class="fv">${acc.fit_reasoning}</div>
+    <div class="src">Source: ${acc.fit_source || "see research below"} · Identified via: ${(acc.signal_category || "general").replace(/_/g," ").replace(/\+/g, " + ")}${acc.corroboration_count > 1 ? ` (corroborated by ${acc.corroboration_count} independent signals)` : ""}</div>
+    <div class="fl">Verified contact (Agent 2)</div>
+    <div class="fv" id="contact-${acc.company.replace(/\s+/g,"_")}">${
+      contact.verified ? `${contact.name} — ${contact.title}` :
+      contact.confidence_tier === "CANDIDATE_FOUND" ? `<span class="not-verifiable">CANDIDATE FOUND, NOT CONFIRMED: ${contact.candidate_name} — ${contact.candidate_title} (${contact.confidence} confidence). Recommend a 15-minute manual lookup, not a discard.</span>` :
+      `<span class="not-verifiable">NOT_FOUND — no public trace across all 4 attempts.</span>`
+    }</div>
+    ${contact.verified ? `<div class="src">Source: ${contact.source} (found via ${(contact.method || "general_search").replace(/_/g," ")})</div>` : ""}
+    ${contact.confidence_tier === "CANDIDATE_FOUND" ? `<div class="src">Candidate source: ${contact.candidate_source}</div>` : ""}
+    ${contact.verified && contact.alternates && contact.alternates.length ? `<div class="src">Also on file: ${contact.alternates.map(a => a.name + " (" + a.title + ")").join(", ")}</div>` : ""}
+    <div class="fl">Research finding (Agent 3)</div>
+    <div class="fv">${noSignal ? '<span class="not-verifiable">NO_VERIFIED_SIGNAL_FOUND</span>' : researchText}</div>
+    <hr class="divider">
+    <div class="fl">Email subject</div><div class="fv"><strong>${draft.email_subject}</strong></div>
+    <div class="fl">Email body</div><div class="fv">${draft.email_body}</div>
+    <div class="fl">LinkedIn message</div><div class="fv">${draft.linkedin_message || "—"}</div>
+    <div class="fl">WhatsApp message</div><div class="fv">${draft.whatsapp_message || "—"}</div>
+  `;
+  container.appendChild(card);
+}
+
+// ---------------- AGENT 4 ----------------
+async function runAgent4(withDrafts) {
+  document.getElementById("log4").innerHTML = "";
+  logLine("log4", "d0", "l0", "active", "Agent 4 starting — deciding final action per account...");
+  document.getElementById("finalPanel").classList.add("show");
+  const tbody = document.getElementById("finalBody");
+  for (let i = 0; i < withDrafts.length; i++) {
+    const { acc, contact, noSignal, draft } = withDrafts[i];
+    const p = "d" + i;
+    logLine("log4", p, "l1", "active", `[${acc.company}] Evaluating full record from Agents 1-3...`);
+    const route = await decideRoute(acc, contact, noSignal, draft);
+    logLine("log4", p, "l1", "done", `[${acc.company}] Decision: ${route.action_type}`);
+
+    const tr = document.createElement("tr");
+    tr.id = "row-" + acc.company.replace(/\s+/g,"_");
+    tr.innerHTML = `
+      <td><strong>${acc.company}</strong></td>
+      <td>${contact.verified ? contact.name + "<br><span class='src'>" + contact.title + "</span>" : '<span class="not-verifiable">Not verified</span>'}</td>
+      <td><span class="badge ${route.action_type.toLowerCase()}">${route.action_type.replace(/_/g," ")}</span></td>
+      <td>${route.action_detail}</td>
+    `;
+    document.getElementById("finalBody").appendChild(tr);
+    pipelineRecords.push({ acc, contact, researchText: withDrafts[i].researchText, noSignal, draft, route });
+  }
+  logLine("log4", "d0", "l0", "done", "Agent 4 complete.");
+}
+
+// ---------------- MANAGER AGENT ----------------
+function buildRunSummaryText() {
+  return pipelineRecords.map(r =>
+    `Company: ${r.acc.company} | ICP fit: ${r.acc.fit_reasoning} | Contact verified: ${r.contact.verified} ${r.contact.verified ? "("+r.contact.name+", "+r.contact.title+")" : ""} | Signal found: ${!r.noSignal} | Priority: ${r.draft.priority} | Action: ${r.route.action_type} - ${r.route.action_detail}`
+  ).join("\n");
+}
+
+async function runManager() {
+  document.getElementById("logMgr").innerHTML = "";
+  logLine("logMgr", "m0", "l0", "active", "Manager Agent reviewing the full run across all 4 sub-agents...");
+
+  const summaryContext = buildRunSummaryText();
+  const verifiedCount = pipelineRecords.filter(r => r.contact.verified).length;
+  const signalCount = pipelineRecords.filter(r => !r.noSignal).length;
+  const retryNeeded = pipelineRecords.length - verifiedCount;
+
+  const mgrText = await callClaude(
+    `You are the Manager Agent overseeing a 4-agent BDR outbound workflow (Account ID, Contact Finder, Research+Draft, Triage). Here is the full run data:\n${summaryContext}\n\n` +
+    `Produce: (1) a 3-4 sentence executive summary in plain language for a non-technical stakeholder, ` +
+    `(2) 2-3 concrete recommendations to improve the pipeline's next run (e.g. tooling gaps, prompt refinements, where a paid data source would help). ` +
+    `Return ONLY valid JSON: {"executive_summary":"...","recommendations":["...","..."]}`,
+    false
+  );
+  const mgr = parseJSON(mgrText) || { executive_summary: "Summary unavailable — manual review of the run recommended.", recommendations: [] };
+
+  logLine("logMgr", "m0", "l0", "done", "Manager Agent report ready.");
+
+  document.getElementById("mgrReportPanel").classList.add("show");
+  document.getElementById("execSummary").textContent = mgr.executive_summary;
+  document.getElementById("healthReport").innerHTML = `
+    <div class="health-item"><span>Accounts processed</span><span>${pipelineRecords.length}</span></div>
+    <div class="health-item"><span>Contacts VERIFIED (any attempt)</span><span>${verifiedCount} / ${pipelineRecords.length}</span></div>
+    <div class="health-item"><span>— found via general search</span><span>${pipelineRecords.filter(r => r.contact.verified && (r.contact.method||"general_search")==="general_search").length}</span></div>
+    <div class="health-item"><span>— found via LinkedIn/press release</span><span>${pipelineRecords.filter(r => r.contact.verified && r.contact.method==="linkedin_press").length}</span></div>
+    <div class="health-item"><span>— found via regulatory/ESG filing</span><span>${pipelineRecords.filter(r => r.contact.verified && r.contact.method==="regulatory_filing").length}</span></div>
+    <div class="health-item"><span>— found via alternative contact (different role)</span><span>${pipelineRecords.filter(r => r.contact.verified && r.contact.method==="alternative_contact").length}</span></div>
+    <div class="health-item"><span>CANDIDATE_FOUND — needs 15-min human confirmation</span><span>${pipelineRecords.filter(r => !r.contact.verified && r.contact.confidence_tier==="CANDIDATE_FOUND").length}</span></div>
+    <div class="health-item"><span>NOT_FOUND — genuinely no public trace</span><span>${pipelineRecords.filter(r => !r.contact.verified && r.contact.confidence_tier==="NOT_FOUND").length}</span></div>
+    <div class="health-item"><span>Accounts with a verified research signal</span><span>${signalCount} / ${pipelineRecords.length}</span></div>
+  `;
+  document.getElementById("recList").innerHTML = (mgr.recommendations || []).map(r => `<li>${r}</li>`).join("");
+
+  document.getElementById("mgrChatPanel").classList.add("show");
+  appendChat("mgr", "Run complete. I've reviewed all four agents' output — ask me anything about it, or tell me to re-run a specific step for a specific company.");
+}
+
+function diagnoseCompanyAbsence(companyGuess) {
+  const raw = window.lastRawCandidates || [];
+  const shortlisted = window.lastShortlisted || [];
+  const lowerGuess = companyGuess.toLowerCase();
+  const inShortlist = shortlisted.some(c => c.company.toLowerCase().includes(lowerGuess) || lowerGuess.includes(c.company.toLowerCase().split(" ")[0]));
+  if (inShortlist) return `"${companyGuess}" is actually already in the current shortlist and results.`;
+  const inRaw = raw.filter(c => c.company.toLowerCase().includes(lowerGuess) || lowerGuess.includes(c.company.toLowerCase().split(" ")[0]));
+  if (inRaw.length) {
+    const c = inRaw[0];
+    return `"${companyGuess}" WAS found in Stage A's raw candidate pool this run — corroborated by ${c.corroboration_count} independent signal(s) (${c.signal_category.replace(/\+/g, ", ")}), with this reasoning on file: "${c.fit_reasoning}" — but Stage B's scoring step did not select it into the final top 3 for this particular run.`;
+  }
+  return `"${companyGuess}" was NOT found in Stage A's raw candidate pool at all this run — none of the 5 signal-category searches surfaced it live this time. This can happen because live web search isn't identical run to run.`;
+}
+
+function extractCompanyName(text) {
+  const patterns = [
+    /why (?:isn'?t|didn'?t|wasn'?t|is)\s+([A-Za-z0-9&.\-\s]{2,50}?)\s+(?:appear|show|in|listed|included)/i,
+    /(?:^|\s)add\s+([A-Za-z0-9&.\-\s]{2,50}?)(?:\s+to\b|$)/i,
+    /(?:^|\s)include\s+([A-Za-z0-9&.\-\s]{2,50}?)(?:\s+in\b|$)/i,
+    /what about\s+([A-Za-z0-9&.\-\s]{2,50}?)(?:\?|$)/i
+  ];
+  for (const p of patterns) {
+    const m = text.match(p);
+    if (m) return m[1].trim();
+  }
+  return null;
+}
+
+async function managerVerifyAndAddAccount(company) {
+  const reference = window.lastReference || document.getElementById("reference").value.trim();
+  const vertical = window.lastVertical || document.getElementById("vertical").value.trim();
+  const idKey = "mgradd-" + company.replace(/\s+/g,"_");
+  logLine("logMgr", idKey, "l1", "active", `[${company}] Verifying genuine ICP fit before adding (live search, not assumed)...`);
+  const fitText = await callClaude(
+    `Reference account / ICP anchor: ${reference}\nTarget vertical: ${vertical}\n\n` +
+    `Search for real, current, verifiable facts about "${company}" and assess whether it genuinely fits this ICP (scale, commodity, geography, hazard profile similar to the reference account). ` +
+    `Return ONLY valid JSON: {"fits": true or false, "commodity":"...", "country":"...", "fit_reasoning":"...", "fit_source":"..."}`,
+    true
+  );
+  const fit = parseJSON(fitText) || { fits: false };
+  if (!fit.fits) {
+    logLine("logMgr", idKey, "l1", "warn", `[${company}] Could not confirm a genuine ICP fit from live search — not adding it, to avoid inserting an unverified entry.`);
+    return null;
+  }
+  const acc = { company, commodity: fit.commodity, country: fit.country, fit_reasoning: fit.fit_reasoning, fit_source: fit.fit_source, signal_category: "manager_added" };
+  logLine("logMgr", idKey, "l1", "done", `[${company}] Fit confirmed — running it through Agents 2, 3, and 4 now...`);
+
+  const contact = await findContact(acc.company, "logMgr", idKey + "-contact");
+
+  logLine("logMgr", idKey+"-research", "l1", "active", `[${acc.company}] Researching recent signals...`);
+  const researchText = await callClaude(
+    `Search for a recent, dated, real public signal about "${acc.company}" related to: safety incidents, regulatory inspections, technology/automation investment, expansion, or operational risk at hazardous extraction sites. Report the single most relevant dated fact, with source. If nothing verifiable is found, say exactly "NO_VERIFIED_SIGNAL_FOUND". Keep to 3-4 sentences.`,
+    true
+  );
+  const noSignal = researchText.includes("NO_VERIFIED_SIGNAL_FOUND");
+  logLine("logMgr", idKey+"-research", "l1", noSignal ? "warn" : "done", `[${acc.company}] Research: ${noSignal ? "no verified signal" : "signal found"}`);
+
+  const draft = await draftOutreach(acc, contact, researchText, noSignal);
+  renderAccountCard(acc, contact, researchText, noSignal, draft);
+
+  const route = await decideRoute(acc, contact, noSignal, draft);
+  const tr = document.createElement("tr");
+  tr.id = "row-" + acc.company.replace(/\s+/g,"_");
+  tr.innerHTML = `
+    <td><strong>${acc.company}</strong></td>
+    <td>${contact.verified ? contact.name + "<br><span class='src'>" + contact.title + "</span>" : '<span class="not-verifiable">Not verified</span>'}</td>
+    <td><span class="badge ${route.action_type.toLowerCase()}">${route.action_type.replace(/_/g," ")}</span></td>
+    <td>${route.action_detail}</td>
+  `;
+  document.getElementById("finalBody").appendChild(tr);
+  const record = { acc, contact, researchText, noSignal, draft, route };
+  pipelineRecords.push(record);
+  logLine("logMgr", idKey, "l1", "done", `[${acc.company}] Added to results — priority ${draft.priority}, action ${route.action_type}.`);
+  return record;
+}
+
+function appendChat(who, text) {
+  const log = document.getElementById("chatLog");
+  const div = document.createElement("div");
+  div.className = "chat-msg " + who;
+  div.innerHTML = `<span class="who">${who === "mgr" ? "Manager" : "You"}</span>${text}`;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+
+async function sendToManager() {
+  const input = document.getElementById("chatInput");
+  const msg = input.value.trim();
+  if (!msg) return;
+  input.value = "";
+  appendChat("user", msg);
+  document.getElementById("chatSendBtn").disabled = true;
+
+  try {
+    const lower = msg.toLowerCase();
+    const wantsAdd = /(^|\s)(add|include)\s/i.test(msg);
+    const wantsDiagnose = !wantsAdd && (lower.includes("why") || lower.includes("didn't appear") || lower.includes("not appearing") || lower.includes("missing") || lower.includes("what about"));
+    const wantsRetry = !wantsAdd && !wantsDiagnose && (lower.includes("retry") || lower.includes("re-run") || lower.includes("rerun"));
+    let actionTaken = "";
+
+    if (wantsAdd) {
+      const companyName = extractCompanyName(msg);
+      if (companyName) {
+        appendChat("mgr", `Checking whether "${companyName}" genuinely fits before adding it — not just adding it because it was asked for...`);
+        const added = await managerVerifyAndAddAccount(companyName);
+        actionTaken = added
+          ? `Verified "${companyName}" against the ICP via live search, then ran it through Agents 2-4. It's now in the results with priority "${added.draft.priority}" and action "${added.route.action_type}".`
+          : `Attempted to verify "${companyName}" via live search but could not confirm a genuine ICP fit — did not add it, since inserting an unverified entry would defeat the point of the verification gates.`;
+      }
+    } else if (wantsDiagnose) {
+      const companyName = extractCompanyName(msg) || msg.replace(/[^A-Za-z0-9&.\-\s]/g,"").trim();
+      actionTaken = diagnoseCompanyAbsence(companyName);
+    } else if (wantsRetry) {
+      const match = pipelineRecords.find(r => lower.includes(r.acc.company.toLowerCase().split(" ")[0].toLowerCase()));
+      if (match) {
+        appendChat("mgr", `On it — re-running contact discovery for ${match.acc.company}...`);
+        const newContact = await findContact(match.acc.company, "logMgr", "retry-" + match.acc.company.replace(/\s+/g,"_"));
+        match.contact = newContact;
+        const contactEl = document.getElementById("contact-" + match.acc.company.replace(/\s+/g,"_"));
+        if (contactEl) contactEl.innerHTML = newContact.verified ? `${newContact.name} — ${newContact.title}` : '<span class="not-verifiable">Still NOT_VERIFIABLE after re-run.</span>';
+        actionTaken = `Re-ran Agent 2's contact search for ${match.acc.company}. Result: ${newContact.verified ? newContact.name + " (" + newContact.title + ")" : "still not verifiable — recommend a paid enrichment tool for this one."}`;
+      }
+    }
+
+    const context = buildRunSummaryText();
+    const replyText = await callClaude(
+      `You are the Manager Agent for a 4-agent BDR outbound workflow, acting as the single point of contact with the user. ` +
+      `Current full run data:\n${context}\n\n` +
+      (actionTaken ? `You just took this action: ${actionTaken}\n\n` : "") +
+      `User's message: "${msg}"\n\n` +
+      `Reply in plain, helpful language, grounded only in the actual run data above. If you took an action, confirm what changed. Keep it under 80 words.`,
+      false
+    );
+    appendChat("mgr", replyText);
+  } catch (err) {
+    appendChat("mgr", "I hit an error trying to help with that: " + err.message);
+  } finally {
+    document.getElementById("chatSendBtn").disabled = false;
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  document.getElementById("chatInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") sendToManager();
+  });
+});
+</script>
+</body>
+</html>

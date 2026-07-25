@@ -1,0 +1,15 @@
+flowchart TD
+    A["New lead: organization name entered"] --> B{"Step 1: Classify\nDoes this org plausibly fit\ndrone/fleet-ops operations?"}
+    B -->|"No fit"| Z["Discard \u2014 don't waste research time"]
+    B -->|"Fits profile"| C["Step 2: Research\nSearch real, live public news for\na genuine scaling-relevant signal"]
+    C --> D{"Verified signal found?"}
+    D -->|"No"| E["Output: INSUFFICIENT_DATA\nRecommend re-check in 30\u201360 days\ninstead of guessing"]
+    D -->|"Yes"| F["Step 3: Synthesize\nStructure the fact: what happened,\nwhen, source, why it signals scaling"]
+    F --> G["Step 4: Draft\nGenerate icebreaker, email,\nLinkedIn note, call opener \u2014\nusing ONLY the structured fact"]
+    G --> H["Assign priority: High / Medium / Low\nbased on signal strength"]
+    H --> I["Output to dashboard:\nBDR sees exactly what to do next"]
+
+    style B fill:#e8a33d,stroke:#333,color:#111
+    style D fill:#e8a33d,stroke:#333,color:#111
+    style E fill:#8fa3b3,stroke:#333,color:#111
+    style I fill:#5ecb8f,stroke:#333,color:#111

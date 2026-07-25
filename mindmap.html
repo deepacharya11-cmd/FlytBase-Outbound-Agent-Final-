@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>FlytBase Outbound Agent — Mind Map / Thought Process</title>
+<style>
+  body {
+    margin: 0;
+    background: #0d1b2a;
+    color: #e8edf2;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    padding: 32px 20px 60px;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  .eyebrow { font-family:'Courier New',monospace; font-size:12px; letter-spacing:2px; color:#e8a33d; text-transform:uppercase; margin-bottom:8px; }
+  h1 { font-size: 24px; margin: 0 0 6px; font-weight: 600; }
+  .sub { color:#8fa3b3; font-size:14px; line-height:1.5; max-width:720px; margin-bottom:24px; }
+  .diagram-panel {
+    background: #10202f;
+    border: 1px solid #24384a;
+    border-radius: 10px;
+    padding: 24px;
+    overflow-x: auto;
+  }
+  .legend {
+    display:flex; gap:20px; flex-wrap:wrap; margin-top:18px;
+    font-size:12.5px; color:#8fa3b3;
+  }
+  .legend span { display:flex; align-items:center; gap:6px; }
+  .swatch { width:12px; height:12px; border-radius:3px; display:inline-block; }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.0/mermaid.min.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">Thought Process — Mind Map</div>
+  <h1>FlytBase Outbound Agent — Architecture &amp; Decision Logic</h1>
+  <div class="sub">Five layers: four single-purpose sub-agents chained in sequence, overseen by a Manager Agent that reports on the run and serves as the single point of contact. Every stage refuses to fabricate rather than guess.</div>
+
+  <div class="diagram-panel">
+    <pre class="mermaid">
+flowchart TD
+    A["Input: Target vertical + reference account (ICP anchor)"] --> B["Agent 1: Account Identification\nSearch for real, verifiable comparable companies"]
+    B --> C{"Comparable account found?"}
+    C -->|No| Z1["Discard \u2014 don't force a weak fit"]
+    C -->|Yes| D["Agent 2: Contact Finder\nAttempt 1: general public search"]
+    D --> E{"Verified?"}
+    E -->|No| F["Attempt 2: LinkedIn / press release search"]
+    F --> G{"Verified?"}
+    G -->|No| H["Attempt 3: regulatory filings / ESG reports / investor relations"]
+    H --> I{"Verified?"}
+    I -->|No| J["NOT_VERIFIABLE \u2014 flag for manual enrichment, never guess a name"]
+    E -->|Yes| K["Contact verified"]
+    G -->|Yes| K
+    I -->|Yes| K
+    K --> L["Agent 3: Account Research\nSearch for a recent, dated, real signal"]
+    J --> L
+    L --> M{"Verified signal found?"}
+    M -->|No| N["INSUFFICIENT_DATA \u2014 recommend re-check in 30\u201360 days"]
+    M -->|Yes| O["Draft outreach: humble tone, safety-first framing,\n3 channels \u2014 email / LinkedIn / WhatsApp"]
+    N --> P
+    O --> P["Agent 4: Triage & Action Router\nDecides SEND_NOW / MANUAL_VERIFICATION_NEEDED / NURTURE_LATER / DISCARD"]
+    P --> Q["Manager Agent\nReviews full run \u2192 executive summary + health report + recommendations\nSingle point of contact \u2014 can re-invoke Agent 2 on request"]
+    Q --> R["Output: Action Queue \u2014 a BDR opens this and knows exactly what to do next"]
+
+    style B fill:#e8a33d,stroke:#333,color:#111
+    style D fill:#6fa8dc,stroke:#333,color:#111
+    style L fill:#6fa8dc,stroke:#333,color:#111
+    style O fill:#6fa8dc,stroke:#333,color:#111
+    style P fill:#e8a33d,stroke:#333,color:#111
+    style Q fill:#b39ddb,stroke:#333,color:#111
+    style J fill:#e88888,stroke:#333,color:#111
+    style N fill:#e88888,stroke:#333,color:#111
+    style R fill:#5ecb8f,stroke:#333,color:#111
+    </pre>
+  </div>
+
+  <div class="legend">
+    <span><span class="swatch" style="background:#e8a33d"></span> Account identification / triage</span>
+    <span><span class="swatch" style="background:#6fa8dc"></span> Contact, research &amp; drafting sub-agents</span>
+    <span><span class="swatch" style="background:#b39ddb"></span> Manager Agent (oversight)</span>
+    <span><span class="swatch" style="background:#e88888"></span> Honest refusal — never fabricate</span>
+    <span><span class="swatch" style="background:#5ecb8f"></span> Final usable output</span>
+  </div>
+</div>
+
+<script>
+  mermaid.initialize({ startOnLoad: true, theme: "dark", flowchart: { curve: "basis" } });
+</script>
+</body>
+</html>
